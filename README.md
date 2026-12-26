@@ -1,9 +1,10 @@
 # CADMapper Libre
 
-Aplicación web **100% gratuita, pública, estática y sin límites de área artificiales** enfocada en planimetría 2D en formato `.dxf` (AutoCAD 2000 / `AC1015`, escala real `1:1` en metros), con dos módulos completamente independientes:
+Aplicación web **100% gratuita, pública, estática y sin límites de área artificiales** enfocada en planimetría 2D en formato `.dxf` (AutoCAD 2000 / `AC1015`, escala real `1:1` en metros), con tres módulos completamente independientes:
 
 1. **Mapa 2D:** Extrae vialidad, nombres de calles, edificaciones, agua, áreas verdes y más desde OpenStreetMap en proyección UTM automática.
 2. **Tablas de postes:** Importa listados de postes (`CSV`, `TSV`, `KML` o pegado directo desde Excel), los pagina automáticamente por planos y genera las tablas de coordenadas en `.dxf` (además de un `.dxf` opcional con los postes georreferenciados en UTM).
+3. **Conversor Dec ↔ UTM:** Convierte lotes de miles de coordenadas entre Grados Decimales / DMS y UTM (`WGS 84`, `GRS 80`, `Internacional 1924`) con precisión geodésica Karney-Krüger de 6º orden (`< 0.001 mm`), pegado directo desde Excel, exportación a Excel (`Ctrl+V` / `.csv`), AutoCAD (`X,Y` / `.scr`), Google Earth (`.kml`), vista previa CAD 2D, vista en mapa y calculadora de 1 punto.
 
 Compatible con **AutoCAD, Civil 3D, BricsCAD, QCAD, LibreCAD y Adobe Illustrator**.
 
@@ -55,6 +56,15 @@ Pensada para proyectos con cientos o miles de postes (por ejemplo, redes FTTH / 
    - **Generar y descargar DXF de tablas:** Descarga un `.dxf` con todas las tablas apiladas verticalmente en el formato `ITEMS | COORDENADAS (LATITUD | LONGITUD)`, listas para copiar y pegar en cada Layout sin depender de `DATALINK` de Excel.
    - **Descargar también postes en UTM (.dxf):** Genera un `.dxf` con los postes ubicados en sus coordenadas UTM reales (`POSTES_SIMBOLO` + `POSTES_ETIQUETA`) para superponerlos sobre el mapa de la Pestaña 1.
 
+### Pestaña 3: Conversor Dec ↔ UTM
+Herramienta de conversión geodésica bidireccional (`Decimales / DMS ↔ UTM`) integrada en el mismo entorno visual y 100% offline:
+
+1. **Pegar desde Excel o cargar archivo:** Copia directamente columnas desde Excel (acepta punto o coma decimal, encabezados automáticos, columna ID, cota Z y formatos DMS `° ' "`), o arrastra un `.csv` / `.tsv` / `.txt`.
+2. **Sistema y zona:** Permite zona UTM automática por punto o zona fija única para proyectos AutoCAD en borde de zona, elección de orden de columnas (`Lat,Lon` / `Lon,Lat` / `E,N` / `N,E`) y elipsoide (`WGS84`, `GRS80`, `INTL24`).
+3. **Verificación automática:** Cada lote valida el error ida-vuelta en milímetros e incluye el botón **⇄ Invertir resultado → entrada**.
+4. **Exportación directa:** Copiar TSV listo para pegar en Excel (`Ctrl+V`), copiar pares `X,Y` para AutoCAD, descargar `.csv` con BOM UTF-8, generar script `.scr` para AutoCAD (puntos, polilínea o polígono con etiquetas) y exportar `.kml` para Google Earth.
+5. **Vistas interactivas:** Tabla filtrable, **Vista Previa CAD (2D)** en SVG con escala real, **Ver en Mapa** sobre Leaflet y **Calculadora 1 Punto** con convergencia de meridianos y factor de escala.
+
 ---
 
 ## 2. Despliegue gratuito
@@ -96,7 +106,9 @@ Esta sección documenta la arquitectura, convenciones y estado actual del códig
 | `js/tables/parser.js` | `self.CMTableParser` | Parser independiente de CSV/TSV/Excel (detecta delimitador `\t`/`;`/`,`, encabezados, coma decimal) y KML (`Placemark > Point`). Incluye `extractPoles` con renumeración opcional y `sampleCSV`. |
 | `js/tables/dxf-tables.js` | `self.CMTableDxf` | Paginación (`capacity` vs `sheets`), `buildTablesDXF` (genera tablas en capas `TABLA_BORDES`, `TABLA_ENCABEZADOS`, `TABLA_TEXTOS`, `TABLA_TITULO_PLANO`) y `buildPolesUTMDXF` (genera símbolos + etiquetas en UTM). |
 | `js/tables/ui.js` | `window.CMTablesUI` | Controlador completo de la pestaña *Tablas de postes*: dropzone, pegado de Excel, mapeo de columnas, vista previa de reparto, capa de marcadores en Leaflet (`L.canvas`) y descargas DXF. |
-| `tests/index.html` | — | Suite de **49 pruebas unitarias** en navegador (UTM, recortes, Clipper, consultas Overpass, DXF centerline/outline × local/utm, parser de tablas, paginación y DXF de tablas/postes). |
+| `js/converter/utm-engine.js` | `window.UTMEngine` | Motor geodésico Karney-Krüger de 6º orden (`WGS84`, `GRS80`, `INTL24`), parser flexible Excel/CSV/DMS, conversión por lotes con validación ida-vuelta y generadores TSV / AutoCAD `.scr` / KML. |
+| `js/converter/ui.js` | `window.CMConverterUI` | Controlador completo de la pestaña *Dec ↔ UTM*: sidebar de entrada/configuración, tabla de resultados, exportaciones Excel/AutoCAD/KML, vista previa CAD 2D SVG, capa Leaflet y calculadora de 1 punto. |
+| `tests/index.html` | — | Suite de **54 pruebas unitarias** en navegador (UTM, recortes, Clipper, consultas Overpass, DXF centerline/outline × local/utm, parser de tablas, paginación, DXF de tablas/postes y conversor Dec ↔ UTM). |
 | `serve.ps1` | — | Servidor HTTP estático en PowerShell 5.1+ para desarrollo en Windows sin dependencias externas. |
 
 ### Capas DXF generadas

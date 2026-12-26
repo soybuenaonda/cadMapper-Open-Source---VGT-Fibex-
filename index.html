@@ -30,7 +30,11 @@
         </button>
         <button class="sb-tab" type="button" role="tab" aria-selected="false" data-tab="tables">
           <svg viewBox="0 0 24 24" width="15" height="15"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M3 14h18M9 9v11M15 9v11" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-          <span>Tablas de postes</span>
+          <span>Tablas</span>
+        </button>
+        <button class="sb-tab" type="button" role="tab" aria-selected="false" data-tab="converter">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path d="M7 7h11m0 0l-3.5-3.5M18 7l-3.5 3.5M17 17H6m0 0l3.5-3.5M6 17l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Dec ↔ UTM</span>
         </button>
       </nav>
 
@@ -270,9 +274,333 @@
           <p class="attribution">100% local en tu navegador · sin subir archivos a ningún servidor</p>
         </footer>
       </div>
+
+      <!-- ==================== PESTAÑA 3: CONVERSOR DEC ↔ UTM ==================== -->
+      <div id="tab-converter" class="tab-panel" role="tabpanel" hidden>
+        <div class="sb-body">
+          <!-- 1. Dirección de conversión -->
+          <section class="card">
+            <div class="conv-card-head">
+              <h2><span class="step">1</span>Modo de conversión</h2>
+              <span class="conv-pill ok" title="Precisión geodésica Karney-Krüger (6º orden)">✓ WGS84 &lt;0.001mm</span>
+            </div>
+            <div class="conv-mode-tabs" role="tablist">
+              <button type="button" class="conv-mode-btn active" id="c-modeDec2Utm" data-mode="dec2utm">
+                Dec (Lat, Lon) → UTM
+              </button>
+              <button type="button" class="conv-mode-btn" id="c-modeUtm2Dec" data-mode="utm2dec">
+                UTM (E, N) → Dec
+              </button>
+            </div>
+            <button type="button" class="btn small conv-swap-btn" id="c-btnSwap" title="Pasa los resultados actuales a la entrada e invierte el modo para verificar ida y vuelta">
+              ⇄ Invertir resultado → entrada
+            </button>
+          </section>
+
+          <!-- 2. Entrada desde Excel / CSV -->
+          <section class="card">
+            <div class="conv-card-head">
+              <h2><span class="step">2</span>Pega desde Excel</h2>
+              <span class="conv-pill" id="c-lineCountBadge">0 filas</span>
+            </div>
+            <div class="conv-action-row">
+              <button type="button" class="btn small" id="c-btnPaste">📋 Pegar</button>
+              <button type="button" class="btn small" id="c-btnSample">✨ Ejemplo</button>
+              <label class="btn small" for="c-fileInput" title="Cargar archivo CSV o TXT">📂 CSV/TXT</label>
+              <input type="file" id="c-fileInput" accept=".csv,.tsv,.txt" hidden>
+              <button type="button" class="btn small ghost" id="c-btnClear" title="Limpiar entrada">✕</button>
+            </div>
+            <div class="conv-drop-zone" id="c-dropZone">
+              <textarea id="c-inputArea" spellcheck="false" rows="9" placeholder="Copia tus celdas en Excel (Ctrl+C) y pégalas aquí (Ctrl+V)..."></textarea>
+            </div>
+            <div class="conv-hint-chips">
+              <span class="conv-chip">✓ Coma/punto</span>
+              <span class="conv-chip">✓ Auto-encabezados</span>
+              <span class="conv-chip">✓ ID y Cota Z</span>
+              <span class="conv-chip">✓ DMS (° ' ")</span>
+            </div>
+          </section>
+
+          <!-- 3. Sistema y columnas -->
+          <section class="card">
+            <h2><span class="step">3</span>Sistema y columnas</h2>
+            <div class="field" id="c-grpDecOrder">
+              <label for="c-decOrder">Orden de entrada</label>
+              <select id="c-decOrder">
+                <option value="latlon">Latitud, Longitud (Google Maps / Excel)</option>
+                <option value="lonlat">Longitud (X), Latitud (Y) (AutoCAD / GIS)</option>
+              </select>
+            </div>
+
+            <div class="field" id="c-grpUtmOrder" hidden>
+              <label for="c-utmOrder">Orden de entrada</label>
+              <select id="c-utmOrder">
+                <option value="en">Este (X), Norte (Y) (AutoCAD / Estándar)</option>
+                <option value="ne">Norte (Y), Este (X)</option>
+              </select>
+            </div>
+
+            <div class="field" id="c-grpForcedZoneMode">
+              <label for="c-zoneMode">Zona UTM destino</label>
+              <select id="c-zoneMode">
+                <option value="auto">Automática por cada punto (recomendado)</option>
+                <option value="fixed">Forzar zona única (proyectos en borde de zona)</option>
+              </select>
+            </div>
+
+            <div class="coords-grid">
+              <label id="c-grpZoneNumber" hidden>
+                <span id="c-lblZoneNumber">Zona UTM (1–60)</span>
+                <select id="c-zoneNumber"></select>
+              </label>
+              <label id="c-grpHemisphere" hidden>
+                <span id="c-lblHemisphere">Hemisferio</span>
+                <select id="c-hemisphere">
+                  <option value="S">S — Hemisferio Sur</option>
+                  <option value="N">N — Hemisferio Norte</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="field">
+              <label for="c-hasIdColumn">Columna ID / Punto</label>
+              <select id="c-hasIdColumn">
+                <option value="auto">Detectar automáticamente</option>
+                <option value="false">Sin columna ID</option>
+                <option value="true">1ª columna es ID / Nombre</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="c-datum">Elipsoide / Datum</label>
+              <select id="c-datum">
+                <option value="WGS84">WGS 84 (GPS / Google Earth / AutoCAD)</option>
+                <option value="GRS80">GRS 80 (SIRGAS / NAD83 / ETRS89)</option>
+                <option value="INTL24">Internacional 1924 / Hayford (PSAD56/ED50)</option>
+              </select>
+            </div>
+          </section>
+        </div>
+
+        <footer class="sb-footer">
+          <div class="footer-actions">
+            <button type="button" class="btn primary big" id="c-btnConvert">
+              <span>▶ Convertir ahora</span>
+            </button>
+          </div>
+          <p class="attribution">Series Karney-Krüger (6º orden) · Listo para Excel y AutoCAD · 100% local</p>
+        </footer>
+      </div>
     </aside>
 
     <main id="map" aria-label="Mapa"></main>
+
+    <!-- ==================== ESPACIO DE RESULTADOS: CONVERSOR UTM ==================== -->
+    <section id="converter-stage" class="conv-stage" aria-label="Resultados del conversor de coordenadas" hidden>
+      <div class="conv-stage-top">
+        <div class="conv-stage-header">
+          <div class="conv-stage-title">
+            <h2>Conversor Decimales ↔ UTM</h2>
+            <span class="conv-stage-sub">Resultados listos para Excel y AutoCAD</span>
+          </div>
+          <div class="conv-summary" id="c-summaryStats">
+            <span class="conv-pill">Esperando datos…</span>
+          </div>
+        </div>
+
+        <div class="conv-export-bar">
+          <div class="conv-export-buttons">
+            <button type="button" class="btn conv-btn-excel" id="c-btnCopyExcel" disabled>
+              📋 Copiar para Excel (Ctrl+V)
+            </button>
+            <button type="button" class="btn conv-btn-cad" id="c-btnCopyCad" disabled title="Copia X,Y con punto decimal listo para comando PLINE o POINT en AutoCAD">
+              📐 Copiar X,Y AutoCAD
+            </button>
+            <button type="button" class="btn small" id="c-btnDownloadCsv" disabled>
+              ⬇ CSV Excel
+            </button>
+            <button type="button" class="btn small" id="c-btnOpenScrModal" disabled title="Genera un archivo .scr que puedes arrastrar directo a AutoCAD">
+              ⚙ Script AutoCAD (.scr)
+            </button>
+            <button type="button" class="btn small" id="c-btnDownloadKml" disabled title="Abre tus puntos en Google Earth para verificar visualmente la georreferenciación">
+              🌍 Google Earth (.kml)
+            </button>
+          </div>
+
+          <div class="conv-format-options">
+            <label>
+              Decimal Excel:
+              <select id="c-outDecSep">
+                <option value=".">Punto (277618.194)</option>
+                <option value=",">Coma — Español (277618,194)</option>
+              </select>
+            </label>
+            <label>
+              Decimales UTM:
+              <select id="c-utmDecimals">
+                <option value="2">2 (cm)</option>
+                <option value="3" selected>3 (mm)</option>
+                <option value="4">4 (0.1 mm)</option>
+              </select>
+            </label>
+            <label>
+              Decimales Grados:
+              <select id="c-degDecimals">
+                <option value="6">6 (~11 cm)</option>
+                <option value="7" selected>7 (~1 cm)</option>
+                <option value="8">8 (~1 mm)</option>
+              </select>
+            </label>
+            <label class="conv-check">
+              <input type="checkbox" id="c-optHeaders" checked>
+              Encabezados
+            </label>
+            <label class="conv-check" title="Copia solo las columnas nuevas convertidas (ideal para pegar al lado de tus datos en Excel)">
+              <input type="checkbox" id="c-optOnlyConverted" checked>
+              Solo convertidas
+            </label>
+          </div>
+        </div>
+
+        <div class="conv-subtabs">
+          <div class="conv-subtab-list">
+            <button type="button" class="conv-subtab active" data-subtab="table">📊 Tabla</button>
+            <button type="button" class="conv-subtab" data-subtab="plot">🧭 CAD 2D</button>
+            <button type="button" class="conv-subtab" data-subtab="map">🗺️ Mapa</button>
+            <button type="button" class="conv-subtab" data-subtab="single">⚡ 1 Punto</button>
+          </div>
+          <div class="conv-filter-group" id="c-tableFilters">
+            <button type="button" class="btn small active" id="c-filterAll">Todos</button>
+            <button type="button" class="btn small" id="c-filterIssues">Solo alertas/errores</button>
+          </div>
+        </div>
+
+        <!-- Barra compacta visible solo cuando se inspecciona el mapa en vivo -->
+        <div id="c-tabMapBar" class="conv-map-bar" hidden>
+          <div class="conv-map-controls">
+            <label class="conv-check"><input type="checkbox" id="c-mapConnect" checked> Unir como polilínea</label>
+            <button type="button" class="btn small" id="c-mapFitBtn">Centrar en puntos</button>
+          </div>
+          <span class="conv-meta" id="c-mapMeta">Sin puntos para mostrar en el mapa</span>
+        </div>
+      </div>
+
+      <div class="conv-stage-body">
+        <!-- SUBTAB 1: Tabla de resultados -->
+        <div id="c-tabTable" class="conv-panel-view">
+          <div class="conv-table-wrap" id="c-tableWrap"></div>
+          <div class="conv-table-footer" id="c-tableFooter" hidden>
+            <span id="c-tableFooterInfo"></span>
+            <button type="button" class="btn small" id="c-btnShowAllRows" hidden>Mostrar todas las filas</button>
+          </div>
+        </div>
+
+        <!-- SUBTAB 2: Vista Previa CAD (2D) -->
+        <div id="c-tabPlot" class="conv-panel-view conv-plot-view" hidden>
+          <div class="conv-plot-controls">
+            <div class="conv-plot-toggles">
+              <label class="conv-check"><input type="checkbox" id="c-plotConnect" checked> Unir como polilínea</label>
+              <label class="conv-check"><input type="checkbox" id="c-plotLabels" checked> Mostrar etiquetas</label>
+            </div>
+            <div class="conv-meta" id="c-plotMeta">Sin datos para graficar</div>
+          </div>
+          <div class="conv-plot-svg-wrap">
+            <svg id="c-cadPlotSvg" viewBox="0 0 900 460" preserveAspectRatio="xMidYMid meet"></svg>
+            <div id="c-plotTooltip" class="conv-plot-tooltip" hidden></div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 3: Calculadora rápida de 1 punto -->
+        <div id="c-tabSingle" class="conv-panel-view conv-single-view" hidden>
+          <div class="conv-single-head">
+            <strong>Conversión rápida e inspección geodésica de 1 punto</strong>
+            <div class="conv-mode-tabs compact">
+              <button type="button" class="conv-mode-btn active" id="c-singleModeDec">Dec → UTM</button>
+              <button type="button" class="conv-mode-btn" id="c-singleModeUtm">UTM → Dec</button>
+            </div>
+          </div>
+
+          <div class="conv-single-grid" id="c-singleInputsDec">
+            <div class="field">
+              <label for="c-sLat">Latitud (decimal o DMS)</label>
+              <input type="text" id="c-sLat" value="-12.046374" placeholder="-12.046374">
+            </div>
+            <div class="field">
+              <label for="c-sLon">Longitud (decimal o DMS)</label>
+              <input type="text" id="c-sLon" value="-77.042793" placeholder="-77.042793">
+            </div>
+            <div class="field">
+              <label for="c-sForceZone">Forzar zona (opcional)</label>
+              <input type="number" id="c-sForceZone" min="1" max="60" placeholder="Auto">
+            </div>
+          </div>
+
+          <div class="conv-single-grid" id="c-singleInputsUtm" hidden>
+            <div class="field">
+              <label for="c-sEast">Este (X) en metros</label>
+              <input type="text" id="c-sEast" value="277618.194" placeholder="277618.194">
+            </div>
+            <div class="field">
+              <label for="c-sNorth">Norte (Y) en metros</label>
+              <input type="text" id="c-sNorth" value="8667490.779" placeholder="8667490.779">
+            </div>
+            <div class="field">
+              <label for="c-sZone">Zona (1–60)</label>
+              <input type="number" id="c-sZone" min="1" max="60" value="18">
+            </div>
+            <div class="field">
+              <label for="c-sHemi">Hemisferio</label>
+              <select id="c-sHemi">
+                <option value="S">S (Sur)</option>
+                <option value="N">N (Norte)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="conv-single-result" id="c-singleResultBox"></div>
+        </div>
+
+        <div class="conv-tech-note">
+          Nota técnica: Series de Krüger de 6º orden (Karney 2011, mismo núcleo matemático que PROJ / GDAL / AutoCAD Civil 3D).
+          Para <strong>PSAD56 → WGS84</strong>, además del cambio de elipsoide aplica el desplazamiento de datum local (parámetros de Helmert por país).
+        </div>
+      </div>
+    </section>
+
+    <!-- Modal: Script AutoCAD (.scr) -->
+    <div class="conv-modal-backdrop" id="c-scrModal" hidden>
+      <div class="conv-modal-card" role="dialog" aria-modal="true" aria-labelledby="c-scrModalTitle">
+        <div class="conv-modal-header">
+          <span id="c-scrModalTitle">⚙ Exportar Script para AutoCAD (.scr)</span>
+          <button type="button" class="icon-btn" id="c-btnCloseScrModal" aria-label="Cerrar">✕</button>
+        </div>
+        <div class="conv-modal-body">
+          <p class="hint" style="margin:0">
+            Arrastra el archivo <strong>.scr</strong> descargado directamente dentro de tu dibujo en AutoCAD (el script desactiva temporalmente OSNAP para que ningún punto se desvíe).
+          </p>
+          <div class="field">
+            <label for="c-scrDrawType">Tipo de geometría</label>
+            <select id="c-scrDrawType">
+              <option value="points">Puntos individuales (_POINT)</option>
+              <option value="pline">Polilínea abierta (_PLINE)</option>
+              <option value="polygon">Polígono cerrado (_PLINE + C)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="c-scrTextHeight">Altura de texto para etiquetas (unidades de dibujo / metros)</label>
+            <input type="number" id="c-scrTextHeight" value="2.5" step="0.5" min="0.1">
+          </div>
+          <label class="sub-check">
+            <input type="checkbox" id="c-scrLabels" checked>
+            Incluir etiquetas de texto (ID / Punto) junto a cada vértice
+          </label>
+        </div>
+        <div class="conv-modal-footer">
+          <button type="button" class="btn small ghost" id="c-btnCancelScr">Cancelar</button>
+          <button type="button" class="btn primary small" id="c-btnDownloadScrConfirm">⬇ Descargar .scr</button>
+        </div>
+      </div>
+    </div>
 
     <div class="map-toolbar" role="toolbar" aria-label="Herramientas de selección">
       <button class="tb-btn" data-action="draw" title="Dibujar rectángulo (D)">
@@ -302,6 +630,8 @@
   <script src="js/tables/parser.js"></script>
   <script src="js/tables/dxf-tables.js"></script>
   <script src="js/tables/ui.js"></script>
+  <script src="js/converter/utm-engine.js"></script>
+  <script src="js/converter/ui.js"></script>
   <script src="js/app/main.js"></script>
 </body>
 </html>

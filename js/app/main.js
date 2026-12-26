@@ -405,9 +405,11 @@
   $('#sb-open').addEventListener('click', () => document.body.classList.add('sb-open'));
   $('#sb-close').addEventListener('click', closeSidebarMobile);
 
-  // ------------------------------------------------------------------ pestañas (Mapa 2D / Tablas de postes)
+  // ------------------------------------------------------------------ pestañas (Mapa 2D / Tablas / Conversor UTM)
   const tabBtns = $$('.sb-tab');
   const mapToolbar = $('.map-toolbar');
+  let converterUI = null;
+
   function switchTab(name) {
     tabBtns.forEach(b => {
       const on = b.dataset.tab === name;
@@ -416,13 +418,17 @@
     });
     $('#tab-map').hidden = name !== 'map';
     $('#tab-tables').hidden = name !== 'tables';
+    $('#tab-converter').hidden = name !== 'converter';
     if (mapToolbar) mapToolbar.hidden = name !== 'map';
     if (name !== 'map') selection.cancelDraw();
+    if (converterUI) converterUI.setActive(name === 'converter');
+    if (name !== 'converter') map.invalidateSize();
   }
   tabBtns.forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
-  // Inicializar módulo independiente de Tablas de postes
+  // Inicializar módulos independientes (Tablas de postes y Conversor UTM)
   if (window.CMTablesUI) window.CMTablesUI.init({ map, toast });
+  if (window.CMConverterUI) converterUI = window.CMConverterUI.init({ map, toast, onCloseSidebar: closeSidebarMobile });
 
   // ------------------------------------------------------------------ init
   buildLists();

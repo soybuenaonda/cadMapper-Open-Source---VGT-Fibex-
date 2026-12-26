@@ -17,6 +17,7 @@
 <script src="../js/worker/builder.js"></script>
 <script src="../js/tables/parser.js"></script>
 <script src="../js/tables/dxf-tables.js"></script>
+<script src="../js/converter/utm-engine.js"></script>
 <script>
 (async function () {
   const lines = [];
@@ -151,6 +152,19 @@
     const pdxf = CMTableDxf.buildPolesUTMDXF(ext.poles);
     const ptxt = await pdxf.blob.text();
     t('Postes UTM DXF: zona 19N y entidades válidas', pdxf.proj.zone === 19 && !pdxf.proj.south && ptxt.includes('\n2\nPOSTES_SIMBOLO\n') && ptxt.includes('\n1\nP0185\n'), pdxf.proj.label);
+
+    // ---------- Módulo Conversor Dec <-> UTM (Karney-Krüger 6º orden)
+    const convLima = UTMEngine.latLonToUtm(-12.046374, -77.042793);
+    t('Conversor: Lima zona 18S y EPSG:32718', convLima.zone === 18 && convLima.hemisphere === 'S' && convLima.epsg === 'EPSG:32718', convLima.easting.toFixed(3) + ', ' + convLima.northing.toFixed(3));
+    const convBack = UTMEngine.utmToLatLon(convLima.easting, convLima.northing, 18, 'S');
+    t('Conversor: ida y vuelta < 1e-11°', Math.abs(convBack.lat - (-12.046374)) < 1e-11 && Math.abs(convBack.lon - (-77.042793)) < 1e-11);
+    t('Conversor: parseo DMS y coma decimal', Math.abs(UTMEngine.parseNumberOrDms('-12,046374') - (-12.046374)) < 1e-9 && Math.abs(UTMEngine.parseNumberOrDms('12°02\'46.95"S') - (-12.046375)) < 1e-6);
+    const convBatch = UTMEngine.convertBatch('Punto\tLatitud\tLongitud\tCota\nBM-01\t-12,046374\t-77,042793\t154,2\nBM-02\t-12,047120\t-77,041950\t155,8', { mode: 'dec2utm' });
+    t('Conversor: lote Excel con encabezado, ID y Z', convBatch.skippedHeader && convBatch.summary.ok === 2 && convBatch.rows[0].id === 'BM-01' && convBatch.rows[0].z === '154,2' && convBatch.summary.maxRoundTripErrorMm < 0.001);
+    const convTsv = UTMEngine.buildExcelTsv(convBatch, { decSep: ',', includeHeaders: true, onlyConverted: true });
+    const convScr = UTMEngine.buildAutoCadScript(convBatch, 'pline');
+    const convKml = UTMEngine.buildKml(convBatch, { connectPath: true });
+    t('Conversor: exportaciones TSV / SCR / KML', convTsv.includes('Este (X)\tNorte (Y)') && convScr.includes('_PLINE') && convKml.includes('<Placemark>'));
   } catch (e) {
     fail++;
     lines.push('EXCEPCIÓN: ' + e.stack);
