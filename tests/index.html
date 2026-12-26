@@ -152,6 +152,9 @@
     const tfit = CMTableDxf.buildTablesDXF(ext.poles, { splitMode: 'capacity', rowsPerCol: 60, colsPerSheet: 2, fitToBox: true, boxWidth: 180, boxHeight: 95 });
     t('Tablas DXF: ajuste exacto a caja Layout (180 × 95)', Math.abs(tfit.stats.sheetWidth - 180) < 0.01 && Math.abs(tfit.stats.sheetHeight - 95) < 0.01, tfit.stats.sheetWidth.toFixed(2) + ' × ' + tfit.stats.sheetHeight.toFixed(2));
 
+    const tlsp = CMTableDxf.buildTablesLISP(ext.poles, { splitMode: 'capacity', rowsPerCol: 60, colsPerSheet: 2 });
+    t('Tablas AutoLISP (.lsp): comandos TABLA1/TABLA2/TABLASPOSTES y vla-AddTable', tlsp.text.includes('(defun C:TABLA1 ()') && tlsp.text.includes('(defun C:TABLA2 ()') && tlsp.text.includes('(defun C:TABLASPOSTES') && tlsp.text.includes('vla-AddTable') && tlsp.text.includes('P0185'), tlsp.stats.sheets + ' planos');
+
     const pdxf = CMTableDxf.buildPolesUTMDXF(ext.poles);
     const ptxt = await pdxf.blob.text();
     t('Postes UTM DXF: zona 19N y entidades válidas', pdxf.proj.zone === 19 && !pdxf.proj.south && ptxt.includes('\n2\nPOSTES_SIMBOLO\n') && ptxt.includes('\n1\nP0185\n'), pdxf.proj.label);

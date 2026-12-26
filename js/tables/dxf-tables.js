@@ -329,5 +329,196 @@
     };
   }
 
-  g.CMTableDxf = { DEFAULT_TABLE_OPTS, TABLE_LAYERS, paginate, computeMetrics, buildTablesDXF, buildPolesUTMDXF };
+  function escapeLispStr(s) {
+    return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n\t]+/g, ' ');
+  }
+
+  /**
+   * Genera un script AutoLISP (.lsp) que crea tablas NATIVAS de AutoCAD (ACAD_TABLE)
+   * directamente en el Layout (o Espacio Modelo) haciendo clic en las 2 esquinas del espacio disponible.
+   * Ventajas: 1 solo objeto nativo con pinzamientos azules en bordes/esquinas, texto 1:1 sin achatarse
+   * y celdas editables directamente en AutoCAD / Civil 3D.
+   */
+  function buildTablesLISP(poles, opts) {
+    const o = Object.assign({}, DEFAULT_TABLE_OPTS, opts);
+    const plan = paginate(poles, o);
+    const dec = o.decimals;
+    const wId = Math.max(2, +o.colIdW || 18);
+    const wLat = Math.max(2, +o.colLatW || 24);
+    const wLon = Math.max(2, +o.colLonW || 24);
+    const blockSum = wId + wLat + wLon;
+    const rId = (wId / blockSum).toFixed(4);
+    const rLat = (wLat / blockSum).toFixed(4);
+    const rLon = (wLon / blockSum).toFixed(4);
+    const maxDataRows = plan.rowsPerCol;
+
+    const out = [];
+    out.push(';;; ==========================================================================');
+    out.push(';;; CADMapper Libre - Generador de Tablas Nativas de AutoCAD (ACAD_TABLE)');
+    out.push(';;; Arrastra este archivo .lsp dentro de AutoCAD (o usa APPLOAD).');
+    out.push(';;; Luego ve a tu Layout y escribe:  TABLASPOSTES   (o TABLA1, TABLA2, ...)');
+    out.push(';;; Haz clic en la esquina superior izquierda y en la esquina inferior derecha');
+    out.push(';;; de tu cuadro: la tabla encaja exacta y el texto NUNCA se achata.');
+    out.push(';;; ==========================================================================');
+    out.push('(vl-load-com)');
+    out.push('');
+    out.push('(defun _cm-draw-native-table (nBlkCols nDataRows dataRows / doc spc p1 p2 xMin yMax boxW boxH totalRows totalCols');
+    out.push('                              blkW cWId cWLat cWLon headH rowH dataTextH headTextH tbl r c b colBase rowData idx)');
+    out.push('  (setq p1 (getpoint "\\nEsquina superior izquierda donde colocar la tabla: "))');
+    out.push('  (if (null p1)');
+    out.push('    (princ "\\nCancelado.")');
+    out.push('    (progn');
+    out.push('      (setq p2 (getcorner p1 "\\nEsquina inferior derecha del espacio en tu Layout: "))');
+    out.push('      (if (null p2)');
+    out.push('        (princ "\\nCancelado.")');
+    out.push('        (progn');
+    out.push('          (setq xMin (min (car p1) (car p2))');
+    out.push('                yMax (max (cadr p1) (cadr p2))');
+    out.push('                boxW (abs (- (car p2) (car p1)))');
+    out.push('                boxH (abs (- (cadr p2) (cadr p1))))');
+    out.push('          (if (or (< boxW 1.0) (< boxH 1.0))');
+    out.push('            (princ "\\nError: el rectangulo seleccionado es demasiado pequeno.")');
+    out.push('            (progn');
+    out.push('              (setq totalRows (+ 2 nDataRows)');
+    out.push('                    totalCols (* nBlkCols 3)');
+    out.push('                    blkW (/ boxW (float nBlkCols))');
+    out.push('                    cWId (* blkW ' + rId + ')');
+    out.push('                    cWLat (* blkW ' + rLat + ')');
+    out.push('                    cWLon (* blkW ' + rLon + ')');
+    out.push('                    ;; Altura de filas proporcional: encabezados 1.25x respecto a filas de datos');
+    out.push('                    rowH (/ boxH (+ (float nDataRows) 2.5))');
+    out.push('                    headH (* rowH 1.25)');
+    out.push('                    dataTextH (max 0.15 (min (* rowH 0.58) (/ (* cWId 0.80) 4.5) (/ (* (min cWLat cWLon) 0.80) 7.8)))');
+    out.push('                    headTextH (max 0.15 (min (* headH 0.55) (/ (* cWId 0.80) 4.8) (/ (* (min cWLat cWLon) 0.80) 7.0))))');
+    out.push('              (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))');
+    out.push('                    spc (if (= (getvar "TILEMODE") 1) (vla-get-ModelSpace doc) (vla-get-PaperSpace doc)))');
+    out.push('              (vla-StartUndoMark doc)');
+    out.push('              (setq tbl (vla-AddTable spc (vlax-3d-point xMin yMax 0.0) totalRows totalCols rowH cWLat))');
+    out.push('              (vla-put-RegenerateTableSuppressed tbl :vlax-true)');
+    out.push('              ;; Margenes compactos para que AutoCAD respete exactamente el alto de tu cuadro');
+    out.push('              (vl-catch-all-apply \'vla-put-VertCellMargin (list tbl (* dataTextH 0.10)))');
+    out.push('              (vl-catch-all-apply \'vla-put-HorzCellMargin (list tbl (* dataTextH 0.16)))');
+    out.push('              ;; Descombinar fila 0 por defecto del estilo Standard');
+    out.push('              (vl-catch-all-apply \'vla-UnmergeCells (list tbl 0 0 0 (1- totalCols)))');
+    out.push('              ;; Alineacion medio-centro (5) y alturas de texto por tipo de fila');
+    out.push('              (vl-catch-all-apply \'vla-SetAlignment (list tbl 2 5))');
+    out.push('              (vl-catch-all-apply \'vla-SetAlignment (list tbl 4 5))');
+    out.push('              (vl-catch-all-apply \'vla-SetAlignment (list tbl 1 5))');
+    out.push('              (vl-catch-all-apply \'vla-SetTextHeight (list tbl 2 headTextH))');
+    out.push('              (vl-catch-all-apply \'vla-SetTextHeight (list tbl 4 (* headTextH 0.90)))');
+    out.push('              (vl-catch-all-apply \'vla-SetTextHeight (list tbl 1 dataTextH))');
+    out.push('              ;; Configurar anchos de columnas y encabezados combinados');
+    out.push('              (setq b 0)');
+    out.push('              (while (< b nBlkCols)');
+    out.push('                (setq colBase (* b 3))');
+    out.push('                (vla-SetColumnWidth tbl colBase cWId)');
+    out.push('                (vla-SetColumnWidth tbl (+ colBase 1) cWLat)');
+    out.push('                (vla-SetColumnWidth tbl (+ colBase 2) cWLon)');
+    out.push('                (vla-MergeCells tbl 0 1 colBase colBase)');
+    out.push('                (vla-MergeCells tbl 0 0 (+ colBase 1) (+ colBase 2))');
+    out.push('                (vla-SetText tbl 0 colBase "{\\\\C2;ITEMS}")');
+    out.push('                (vla-SetText tbl 0 (+ colBase 1) "{\\\\C2;COORDENADAS}")');
+    out.push('                (vla-SetText tbl 1 (+ colBase 1) "{\\\\C2;LATITUD}")');
+    out.push('                (vla-SetText tbl 1 (+ colBase 2) "{\\\\C2;LONGITUD}")');
+    out.push('                (setq b (1+ b))');
+    out.push('              )');
+    out.push('              ;; Rellenar filas de datos');
+    out.push('              (setq r 0)');
+    out.push('              (foreach rowData dataRows');
+    out.push('                (setq c 0)');
+    out.push('                (foreach val rowData');
+    out.push('                  (if (/= val "")');
+    out.push('                    (vla-SetText tbl (+ r 2) c val)');
+    out.push('                  )');
+    out.push('                  (setq c (1+ c))');
+    out.push('                )');
+    out.push('                (setq r (1+ r))');
+    out.push('              )');
+    out.push('              ;; Fijar alturas exactas de cada fila');
+    out.push('              (vla-SetRowHeight tbl 0 headH)');
+    out.push('              (vla-SetRowHeight tbl 1 headH)');
+    out.push('              (setq idx 2)');
+    out.push('              (while (< idx totalRows)');
+    out.push('                (vla-SetRowHeight tbl idx rowH)');
+    out.push('                (setq idx (1+ idx))');
+    out.push('              )');
+    out.push('              (vla-put-RegenerateTableSuppressed tbl :vlax-false)');
+    out.push('              (vla-Update tbl)');
+    out.push('              (vla-EndUndoMark doc)');
+    out.push('              (princ (strcat "\\nTabla nativa creada (" (rtos boxW 2 2) " x " (rtos boxH 2 2) "). Selecciona los bordes azules para ajustar sin deformar texto."))');
+    out.push('            )');
+    out.push('          )');
+    out.push('        )');
+    out.push('      )');
+    out.push('    )');
+    out.push('  )');
+    out.push('  (princ)');
+    out.push(')');
+    out.push('');
+
+    // Crear un comando directo C:TABLA1, C:TABLA2, ... por cada plano
+    for (const sheet of plan.sheets) {
+      const nCols = sheet.columns.length;
+      const nRows = o.padEmptyRows ? maxDataRows : Math.max(...sheet.columns.map(c => c.length));
+      out.push('(defun C:TABLA' + sheet.index + ' ()');
+      out.push('  (princ "\\n--- ' + escapeLispStr((o.sheetPrefix || 'PLANO ') + sheet.index + ' (' + sheet.firstId + ' a ' + sheet.lastId + ', ' + sheet.count + ' postes)') + ' ---")');
+      out.push('  (_cm-draw-native-table ' + nCols + ' ' + nRows + ' \'(');
+      for (let r = 0; r < nRows; r++) {
+        const cells = [];
+        for (let c = 0; c < nCols; c++) {
+          const p = sheet.columns[c][r];
+          if (p) {
+            cells.push('"' + escapeLispStr(p.id) + '"');
+            cells.push('"' + escapeLispStr(fmtCoord(p.lat, dec)) + '"');
+            cells.push('"' + escapeLispStr(fmtCoord(p.lon, dec)) + '"');
+          } else {
+            cells.push('""', '""', '""');
+          }
+        }
+        out.push('    (' + cells.join(' ') + ')');
+      }
+      out.push('  ))');
+      out.push(')');
+      out.push('');
+    }
+
+    // Comando maestro C:TABLASPOSTES que pregunta qué plano insertar
+    out.push('(defun C:TABLASPOSTES ( / n)');
+    if (plan.sheets.length === 1) {
+      out.push('  (C:TABLA1)');
+    } else {
+      out.push('  (initget 6)');
+      out.push('  (setq n (getint "\\nNumero de plano a insertar (1 a ' + plan.sheets.length + ') <1>: "))');
+      out.push('  (if (null n) (setq n 1))');
+      out.push('  (cond');
+      for (const sheet of plan.sheets) {
+        out.push('    ((= n ' + sheet.index + ') (C:TABLA' + sheet.index + '))');
+      }
+      out.push('    (T (princ "\\nNumero fuera de rango (1 a ' + plan.sheets.length + ')."))');
+      out.push('  )');
+    }
+    out.push('  (princ)');
+    out.push(')');
+    out.push('');
+    out.push('(princ "\\n==================================================================")');
+    out.push('(princ "\\nCADMapper Libre cargado (' + plan.sheets.length + ' ' + (plan.sheets.length === 1 ? 'tabla lista' : 'tablas listas') + ').")');
+    out.push('(princ "\\nEscribe TABLASPOSTES (o TABLA1' + (plan.sheets.length > 1 ? ' .. TABLA' + plan.sheets.length : '') + ') en tu Layout y marca 2 esquinas.")');
+    out.push('(princ "\\n==================================================================")');
+    out.push('(princ)');
+
+    const text = out.join('\r\n') + '\r\n';
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    return {
+      blob,
+      text,
+      plan,
+      stats: {
+        sheets: plan.sheets.length,
+        poles: poles.length,
+        bytes: blob.size
+      }
+    };
+  }
+
+  g.CMTableDxf = { DEFAULT_TABLE_OPTS, TABLE_LAYERS, paginate, computeMetrics, buildTablesDXF, buildTablesLISP, buildPolesUTMDXF };
 })(self);

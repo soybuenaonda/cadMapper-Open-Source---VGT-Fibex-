@@ -192,6 +192,7 @@
     // ------------------------------------------------------------------ vista previa de paginación
     function refreshPreview() {
       const has = poles.length > 0;
+      $('#btn-gen-tables-lsp').disabled = !has;
       $('#btn-gen-tables').disabled = !has;
       $('#btn-gen-poles-utm').disabled = !has;
       $('#t-clear').hidden = !rawTable;
@@ -294,6 +295,27 @@
       syncOptInputs();
       refreshPreview();
       toast('Dimensiones de tabla restablecidas.', 'ok');
+    });
+
+    // Descargar Tabla Nativa de AutoCAD (.lsp) — 2 clics en el Layout, nunca se achata el texto
+    $('#btn-gen-tables-lsp').addEventListener('click', () => {
+      if (!poles.length) return;
+      const res = DxfGen.buildTablesLISP(poles, opts);
+      const date = new Date().toISOString().slice(0, 10);
+      const fname = 'tablas_nativas_' + sourceName + '_' + res.stats.sheets + 'planos_' + date + '.lsp';
+      downloadBlob(res.blob, fname);
+      toast('Script AutoCAD (.lsp) descargado (' + fmtBytes(res.stats.bytes) + ')', 'ok');
+      const cmdHint = res.stats.sheets > 1 ? '<code>TABLASPOSTES</code> (o <code>TABLA1</code>…<code>TABLA' + res.stats.sheets + '</code>)' : '<code>TABLA1</code>';
+      $('#t-result-body').innerHTML =
+        '<div class="result-meta">' +
+        '<div><small>Archivo</small><b title="' + escapeHtml(fname) + '">' + escapeHtml(fname) + '</b></div>' +
+        '<div><small>Tamaño</small><b>' + fmtBytes(res.stats.bytes) + '</b></div>' +
+        '<div><small>Tablas nativas</small><b>' + res.stats.sheets + ' planos</b></div>' +
+        '<div><small>Postes</small><b>' + res.stats.poles.toLocaleString('es') + '</b></div>' +
+        '</div>' +
+        '<p class="small"><b>Cómo usar en AutoCAD:</b> 1) Arrastra el <code>.lsp</code> dentro de AutoCAD (o usa <code>APPLOAD</code>). 2) Entra a tu <b>Layout</b>, escribe ' + cmdHint + ' y haz clic en la <b>esquina superior izquierda</b> y la <b>esquina inferior derecha</b> del espacio libre. Crea una <b>Tabla Nativa (ACAD_TABLE)</b> encajada al milímetro y sin achatar el texto.</p>';
+      $('#t-result').hidden = false;
+      $('#t-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 
     // Descargar DXF de tablas
