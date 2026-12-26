@@ -7,7 +7,7 @@
   <meta name="description" content="Genera planos CAD 2D (.dxf) en metros reales de cualquier lugar del mundo, gratis y sin límite de área. Vías, nombres de calles, edificios, agua y áreas verdes desde OpenStreetMap.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="css/styles.css?v=3">
+  <link rel="stylesheet" href="css/styles.css?v=4">
 </head>
 <body>
   <div id="app">
@@ -232,6 +232,12 @@
             <div class="coords-grid">
               <label>Decimales coord.<input type="number" min="2" max="8" step="1" data-tkey="decimals"></label>
               <label>Prefijo plano<input type="text" data-tkey="sheetPrefix" maxlength="20"></label>
+            </div>
+            <label class="sub-check"><input type="checkbox" data-tkey="asBlock"> <span><b>Bloque único por plano</b> (1 clic para mover/escalar sin soltar líneas)</span></label>
+            <label class="sub-check"><input type="checkbox" data-tkey="fitToBox"> Ajustar al tamaño exacto de mi Layout (Ancho × Alto)</label>
+            <div id="t-fitbox-wrap" class="coords-grid" hidden>
+              <label>Ancho caja Layout<input type="number" min="10" max="5000" step="1" data-tkey="boxWidth"></label>
+              <label>Alto caja Layout<input type="number" min="10" max="5000" step="1" data-tkey="boxHeight"></label>
             </div>
             <label class="sub-check"><input type="checkbox" data-tkey="includeSheetLabel"> Incluir etiqueta guía (<code>PLANO 1 · P0001–P0300</code>)</label>
             <label class="sub-check"><input type="checkbox" data-tkey="padEmptyRows"> Mantener altura fija (rellenar filas vacías)</label>
@@ -622,16 +628,16 @@
   </div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="js/shared/config.js?v=3"></script>
-  <script src="js/shared/geo.js?v=3"></script>
-  <script src="js/worker/dxf.js?v=3"></script>
-  <script src="js/app/selection.js?v=3"></script>
-  <script src="js/app/search.js?v=3"></script>
-  <script src="js/tables/parser.js?v=3"></script>
-  <script src="js/tables/dxf-tables.js?v=3"></script>
-  <script src="js/tables/ui.js?v=3"></script>
-  <script src="js/converter/utm-engine.js?v=3"></script>
-  <script src="js/converter/ui.js?v=3"></script>
-  <script src="js/app/main.js?v=3"></script>
+  <script src="js/shared/config.js?v=4"></script>
+  <script src="js/shared/geo.js?v=4"></script>
+  <script src="js/worker/dxf.js?v=4"></script>
+  <script src="js/app/selection.js?v=4"></script>
+  <script src="js/app/search.js?v=4"></script>
+  <script src="js/tables/parser.js?v=4"></script>
+  <script src="js/tables/dxf-tables.js?v=4"></script>
+  <script src="js/tables/ui.js?v=4"></script>
+  <script src="js/converter/utm-engine.js?v=4"></script>
+  <script src="js/converter/ui.js?v=4"></script>
+  <script src="js/app/main.js?v=4"></script>
 </body>
 </html>

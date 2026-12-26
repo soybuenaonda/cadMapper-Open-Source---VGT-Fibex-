@@ -72,6 +72,8 @@
       const bySheets = opts.splitMode === 'sheets';
       $('#t-cols-wrap').hidden = bySheets;
       $('#t-sheets-wrap').hidden = !bySheets;
+      const fitWrap = $('#t-fitbox-wrap');
+      if (fitWrap) fitWrap.hidden = !opts.fitToBox;
     }
 
     $$('[data-tkey]').forEach(el => {
@@ -212,9 +214,9 @@
       }
 
       const plan = DxfGen.paginate(poles, opts);
-      const blockW = (+opts.colIdW || 18) + (+opts.colLatW || 24) + (+opts.colLonW || 24);
-      const maxW = (plan.maxCols * blockW).toFixed(1);
-      const maxH = ((+opts.headerH || 4) * 2 + plan.rowsPerCol * (+opts.rowH || 3.2)).toFixed(1);
+      const metrics = DxfGen.computeMetrics(poles, plan, opts);
+      const maxW = metrics.maxSheetW.toFixed(1);
+      const maxH = metrics.maxSheetH.toFixed(1);
 
       const items = plan.sheets.map(sh =>
         '<li><b>' + escapeHtml((opts.sheetPrefix || 'PLANO ') + sh.index) + '</b>' +
@@ -302,14 +304,17 @@
       const fname = 'tablas_' + sourceName + '_' + res.stats.sheets + 'planos_' + date + '.dxf';
       downloadBlob(res.blob, fname);
       toast('DXF de tablas descargado (' + fmtBytes(res.stats.bytes) + ')', 'ok');
+      const tipHtml = res.stats.asBlock
+        ? '<p class="small">Cada tabla es un <b>Bloque CAD único</b> (<code>' + escapeHtml((res.stats.blocks && res.stats.blocks[0]) || 'TABLA_PLANO_1') + '</code>…): haz <b>1 solo clic</b> para copiar/pegar en tu Layout sin soltar líneas. Para encajarla al milímetro usa <code>ALIGN</code>, <code>SCALE</code> o ajusta <b>Escala X / Y</b> en Propiedades (<code>Ctrl+1</code>).</p>'
+        : '<p class="small">Cada bloque está etiquetado en la capa <code>TABLA_TITULO_PLANO</code>. Copia cada tabla y pégala en su Layout (<code>PLANO 1</code>, <code>PLANO 2</code>…).</p>';
       $('#t-result-body').innerHTML =
         '<div class="result-meta">' +
         '<div><small>Archivo</small><b title="' + escapeHtml(fname) + '">' + escapeHtml(fname) + '</b></div>' +
         '<div><small>Tamaño</small><b>' + fmtBytes(res.stats.bytes) + '</b></div>' +
-        '<div><small>Planos generados</small><b>' + res.stats.sheets + ' tablas</b></div>' +
-        '<div><small>Entidades CAD</small><b>' + res.stats.entities.toLocaleString('es') + '</b></div>' +
+        '<div><small>Planos generados</small><b>' + res.stats.sheets + (res.stats.asBlock ? ' bloques' : ' tablas') + '</b></div>' +
+        '<div><small>Tamaño tabla</small><b>' + res.stats.sheetWidth.toFixed(1) + ' × ' + res.stats.sheetHeight.toFixed(1) + ' u</b></div>' +
         '</div>' +
-        '<p class="small">Cada bloque está etiquetado en la capa <code>TABLA_TITULO_PLANO</code>. Copia cada tabla y pégala directamente en su Layout (<code>PLANO 1</code>, <code>PLANO 2</code>…).</p>';
+        tipHtml;
       $('#t-result').hidden = false;
       $('#t-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });

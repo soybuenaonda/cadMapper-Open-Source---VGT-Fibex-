@@ -147,7 +147,10 @@
 
     const tdxf = CMTableDxf.buildTablesDXF(ext.poles, { splitMode: 'capacity', rowsPerCol: 60, colsPerSheet: 2 });
     const ttxt = await tdxf.blob.text();
-    t('Tablas DXF: capas y encabezados presentes', ttxt.includes('\n2\nTABLA_BORDES\n') && ttxt.includes('\n1\nCOORDENADAS\n') && ttxt.includes('\n1\nP0185\n') && ttxt.endsWith('0\nEOF\n'), tdxf.stats.entities + ' entidades');
+    t('Tablas DXF: bloques únicos (BLOCK/INSERT) y capas presentes', tdxf.stats.asBlock && ttxt.includes('\n2\nTABLA_PLANO_1\n') && ttxt.includes('\n0\nINSERT\n') && ttxt.includes('\n2\nTABLA_BORDES\n') && ttxt.includes('\n1\nCOORDENADAS\n') && ttxt.includes('\n1\nP0185\n') && ttxt.endsWith('0\nEOF\n'), tdxf.stats.blocks.join(', '));
+
+    const tfit = CMTableDxf.buildTablesDXF(ext.poles, { splitMode: 'capacity', rowsPerCol: 60, colsPerSheet: 2, fitToBox: true, boxWidth: 180, boxHeight: 95 });
+    t('Tablas DXF: ajuste exacto a caja Layout (180 × 95)', Math.abs(tfit.stats.sheetWidth - 180) < 0.01 && Math.abs(tfit.stats.sheetHeight - 95) < 0.01, tfit.stats.sheetWidth.toFixed(2) + ' × ' + tfit.stats.sheetHeight.toFixed(2));
 
     const pdxf = CMTableDxf.buildPolesUTMDXF(ext.poles);
     const ptxt = await pdxf.blob.text();

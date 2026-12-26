@@ -34,7 +34,11 @@
     sheetGap: 25,            // separación vertical entre tablas de distintos planos
     sheetPrefix: 'PLANO ',   // prefijo de etiqueta guía
     includeSheetLabel: true, // etiqueta guía "PLANO 1 · P0001–P0300" encima de cada tabla
-    padEmptyRows: true       // completar filas vacías hasta rowsPerCol para mantener altura uniforme
+    padEmptyRows: true,      // completar filas vacías hasta rowsPerCol para mantener altura uniforme
+    asBlock: true,           // agrupar cada tabla en un único bloque CAD (INSERT) para mover/escalar sin soltar líneas
+    fitToBox: false,         // ajustar automáticamente a un Ancho × Alto objetivo del Layout
+    boxWidth: 180,           // ancho objetivo en unidades del Layout (cuando fitToBox === true)
+    boxHeight: 95            // alto objetivo en unidades del Layout (cuando fitToBox === true)
   };
 
   /** Calcula cómo se dividen los postes entre planos y columnas. */
@@ -82,9 +86,76 @@
     return Number(v).toFixed(d);
   }
 
+  /** Calcula dimensiones efectivas de celda/texto (incluyendo ajuste automático a caja del Layout). */
+  function computeMetrics(poles, plan, opts) {
+    const o = Object.assign({}, DEFAULT_TABLE_OPTS, opts);
+    let wId = Math.max(2, +o.colIdW || 18);
+    let wLat = Math.max(2, +o.colLatW || 24);
+    let wLon = Math.max(2, +o.colLonW || 24);
+    let rowH = Math.max(0.5, +o.rowH || 3.2);
+    let headH = Math.max(0.5, +o.headerH || 4.0);
+    let textH = Math.max(0.2, +o.textH || 1.8);
+    let headTextH = Math.max(0.2, +o.headerTextH || 2.0);
+    const dec = o.decimals;
+
+    const maxCols = Math.max(1, plan.maxCols || 1);
+    const maxRows = o.padEmptyRows
+      ? plan.rowsPerCol
+      : Math.max(1, ...plan.sheets.map(sh => Math.max(1, ...sh.columns.map(c => c.length))));
+
+    if (o.fitToBox) {
+      const targetW = Math.max(10, +o.boxWidth || 180);
+      const targetH = Math.max(10, +o.boxHeight || 95);
+      const origW = maxCols * (wId + wLat + wLon);
+      const origH = headH * 2 + maxRows * rowH;
+      const kx = targetW / origW;
+      const ky = targetH / origH;
+
+      wId *= kx;
+      wLat *= kx;
+      wLon *= kx;
+      rowH *= ky;
+      headH *= ky;
+
+      let maxIdChars = 5;
+      let maxCoordChars = Math.max(8, (Math.floor(+dec || 5)) + 5);
+      for (let i = 0; i < poles.length; i++) {
+        const idLen = String(poles[i].id || '').length;
+        if (idLen > maxIdChars) maxIdChars = idLen;
+        const latLen = fmtCoord(poles[i].lat, dec).length;
+        const lonLen = fmtCoord(poles[i].lon, dec).length;
+        if (latLen > maxCoordChars) maxCoordChars = latLen;
+        if (lonLen > maxCoordChars) maxCoordChars = lonLen;
+      }
+
+      const fitTextH = Math.min(
+        rowH * 0.62,
+        (wId * 0.86) / (maxIdChars * 0.78),
+        (Math.min(wLat, wLon) * 0.86) / (maxCoordChars * 0.78)
+      );
+      const fitHeadTextH = Math.min(
+        headH * 0.58,
+        (wId * 0.86) / (5 * 0.82),
+        (Math.min(wLat, wLon) * 0.86) / (8 * 0.82),
+        ((wLat + wLon) * 0.88) / (11 * 0.82)
+      );
+      textH = Math.max(0.15, fitTextH);
+      headTextH = Math.max(0.15, fitHeadTextH);
+    }
+
+    const blockW = wId + wLat + wLon;
+    return {
+      wId, wLat, wLon, blockW, rowH, headH, textH, headTextH,
+      maxSheetW: maxCols * blockW,
+      maxSheetH: headH * 2 + maxRows * rowH
+    };
+  }
+
   /**
    * Genera un DXF con todas las tablas de coordenadas paginadas por plano,
    * apiladas verticalmente desde arriba hacia abajo para copiar/pegar en cada Layout.
+   * Si `asBlock` es true (por defecto), cada plano se agrupa como un único Bloque CAD (`INSERT`)
+   * para poder moverlo, copiarlo y escalarlo en el Layout con 1 clic sin que se separen líneas.
    */
   function buildTablesDXF(poles, opts) {
     const o = Object.assign({}, DEFAULT_TABLE_OPTS, opts);
@@ -95,18 +166,14 @@
     const lyText   = W.addLayer('TABLA_TEXTOS', TABLE_LAYERS.TABLA_TEXTOS.color);
     const lyTitle  = W.addLayer('TABLA_TITULO_PLANO', TABLE_LAYERS.TABLA_TITULO_PLANO.color);
 
-    const wId = Math.max(2, +o.colIdW || 18);
-    const wLat = Math.max(2, +o.colLatW || 24);
-    const wLon = Math.max(2, +o.colLonW || 24);
-    const blockW = wId + wLat + wLon;
-    const rowH = Math.max(0.5, +o.rowH || 3.2);
-    const headH = Math.max(0.5, +o.headerH || 4.0);
-    const textH = Math.max(0.2, +o.textH || 1.8);
-    const headTextH = Math.max(0.2, +o.headerTextH || 2.0);
+    const M = computeMetrics(poles, plan, o);
+    const { wId, wLat, wLon, blockW, rowH, headH, textH, headTextH } = M;
     const gap = Math.max(5, +o.sheetGap || 25);
     const dec = o.decimals;
+    const useBlock = o.asBlock !== false;
 
     let cursorY = 0; // bajamos en Y negativo para que PLANO 1 quede arriba
+    const blockNames = [];
 
     for (const sheet of plan.sheets) {
       const nCols = sheet.columns.length;
@@ -115,15 +182,26 @@
       const headerTotalH = headH * 2;
       const totalH = headerTotalH + nRows * rowH;
 
-      const topY = cursorY;
+      const worldTopY = cursorY;
+      const worldBotY = worldTopY - totalH;
+
+      // Etiqueta guía del plano encima de la tabla (en espacio modelo, fuera del bloque para copiar solo la tabla limpia)
+      if (o.includeSheetLabel) {
+        const title = (o.sheetPrefix || 'PLANO ') + sheet.index + '  (' + sheet.firstId + ' - ' + sheet.lastId + ' · ' + sheet.count + ' postes)';
+        W.text(lyTitle, totalW / 2, worldTopY + headTextH * 1.4, headTextH * 1.35, 0, title);
+      }
+
+      // Coordenadas locales: si es bloque, esquina superior izquierda = (0, 0); si no, en worldTopY
+      const topY = useBlock ? 0 : worldTopY;
       const botY = topY - totalH;
       const headMidY = topY - headH;
       const dataTopY = topY - headerTotalH;
 
-      // Etiqueta guía del plano encima de la tabla
-      if (o.includeSheetLabel) {
-        const title = (o.sheetPrefix || 'PLANO ') + sheet.index + '  (' + sheet.firstId + ' - ' + sheet.lastId + ' · ' + sheet.count + ' postes)';
-        W.text(lyTitle, totalW / 2, topY + headTextH * 1.4, headTextH * 1.35, 0, title);
+      let blkName = null;
+      if (useBlock) {
+        const prefixClean = String(o.sheetPrefix || 'PLANO_').trim().replace(/[^A-Za-z0-9_]+/g, '_');
+        blkName = W.beginBlock('TABLA_' + (prefixClean || 'PLANO') + '_' + sheet.index);
+        blockNames.push(blkName);
       }
 
       // Marco exterior de la tabla completa
@@ -174,7 +252,12 @@
         }
       }
 
-      cursorY = botY - gap - (o.includeSheetLabel ? headTextH * 3 : 0);
+      if (useBlock) {
+        W.endBlock();
+        W.insert(lyBorder, blkName, 0, worldTopY, 1, 1, 0);
+      }
+
+      cursorY = worldBotY - gap - (o.includeSheetLabel ? headTextH * 3 : 0);
     }
 
     const blob = W.toBlob();
@@ -190,7 +273,9 @@
         entities: W.count,
         bytes: blob.size,
         sheetWidth: sampleW,
-        sheetHeight: sampleH
+        sheetHeight: sampleH,
+        asBlock: useBlock,
+        blocks: blockNames
       }
     };
   }
@@ -244,5 +329,5 @@
     };
   }
 
-  g.CMTableDxf = { DEFAULT_TABLE_OPTS, TABLE_LAYERS, paginate, buildTablesDXF, buildPolesUTMDXF };
+  g.CMTableDxf = { DEFAULT_TABLE_OPTS, TABLE_LAYERS, paginate, computeMetrics, buildTablesDXF, buildPolesUTMDXF };
 })(self);

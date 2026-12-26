@@ -56,6 +56,8 @@
       this.hPlaceholder = this.nh();
       this.layers = new Map();
       this.addLayer('0', 7);
+      this.blocks = [];
+      this._activeBlock = null;
       this.chunks = [];
       this.buf = '';
       this.count = 0;
@@ -71,27 +73,59 @@
       return name;
     }
 
+    /** Inicia la definición de un bloque reutilizable (base en 0,0). */
+    beginBlock(name) {
+      let clean = sanitizeLayer(String(name || 'BLOCK').replace(/\s+/g, '_'));
+      if (!clean) clean = 'BLOCK';
+      let unique = clean;
+      let idx = 2;
+      while (this.blocks.some(b => b.name === unique)) { unique = clean + '_' + (idx++); }
+      const blk = {
+        name: unique,
+        handleRecord: this.nh(),
+        handleBegin: this.nh(),
+        handleEnd: this.nh(),
+        buf: '',
+        minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity
+      };
+      this.blocks.push(blk);
+      this._activeBlock = blk;
+      return unique;
+    }
+
+    /** Cierra la definición del bloque activo y vuelve al espacio modelo. */
+    endBlock() {
+      this._activeBlock = null;
+    }
+
     _push(s, layer) {
-      this.buf += s;
-      if (this.buf.length > CHUNK) { this.chunks.push(this.buf); this.buf = ''; }
+      if (this._activeBlock) {
+        this._activeBlock.buf += s;
+      } else {
+        this.buf += s;
+        if (this.buf.length > CHUNK) { this.chunks.push(this.buf); this.buf = ''; }
+      }
       this.count++;
       this.counts[layer] = (this.counts[layer] || 0) + 1;
     }
 
     _ext(x, y) {
-      if (x < this.minX) this.minX = x;
-      if (x > this.maxX) this.maxX = x;
-      if (y < this.minY) this.minY = y;
-      if (y > this.maxY) this.maxY = y;
+      const t = this._activeBlock || this;
+      if (x < t.minX) t.minX = x;
+      if (x > t.maxX) t.maxX = x;
+      if (y < t.minY) t.minY = y;
+      if (y > t.maxY) t.maxY = y;
     }
 
-    /** Polilínea ligera. `c` = array plano [x0,y0,x1,y1,...] en coordenadas de mundo. */
+    /** Polilínea ligera. `c` = array plano [x0,y0,x1,y1,...] en coordenadas de mundo (o bloque). */
     polyline(layer, c, closed) {
       let n = c.length >> 1;
       if (closed && n > 2 && c[0] === c[2 * n - 2] && c[1] === c[2 * n - 1]) n--; // el flag cierra
       if (n < 2 || (closed && n < 3)) return;
-      const ox = this.ox, oy = this.oy;
-      let s = '0\nLWPOLYLINE\n5\n' + this.nh() + '\n330\n' + this.hMS +
+      const inBlk = !!this._activeBlock;
+      const ox = inBlk ? 0 : this.ox, oy = inBlk ? 0 : this.oy;
+      const owner = inBlk ? this._activeBlock.handleRecord : this.hMS;
+      let s = '0\nLWPOLYLINE\n5\n' + this.nh() + '\n330\n' + owner +
         '\n100\nAcDbEntity\n8\n' + layer + '\n100\nAcDbPolyline\n90\n' + n +
         '\n70\n' + (closed ? 1 : 0) + '\n';
       for (let i = 0; i < n; i++) {
@@ -104,12 +138,38 @@
 
     /** Texto de una línea, centrado (medio-centro) en (x,y), rotación en grados. */
     text(layer, x, y, height, rotation, value) {
-      const X = num(x - this.ox), Y = num(y - this.oy);
-      this._ext(x - this.ox, y - this.oy);
-      const s = '0\nTEXT\n5\n' + this.nh() + '\n330\n' + this.hMS +
+      const inBlk = !!this._activeBlock;
+      const ox = inBlk ? 0 : this.ox, oy = inBlk ? 0 : this.oy;
+      const owner = inBlk ? this._activeBlock.handleRecord : this.hMS;
+      const X = num(x - ox), Y = num(y - oy);
+      this._ext(x - ox, y - oy);
+      const s = '0\nTEXT\n5\n' + this.nh() + '\n330\n' + owner +
         '\n100\nAcDbEntity\n8\n' + layer + '\n100\nAcDbText\n10\n' + X + '\n20\n' + Y + '\n30\n0\n40\n' +
         num(height) + '\n1\n' + encodeText(value) + '\n50\n' + num(rotation) + '\n7\nStandard\n72\n1\n11\n' +
         X + '\n21\n' + Y + '\n31\n0\n100\nAcDbText\n73\n2\n';
+      this._push(s, layer);
+    }
+
+    /** Inserta una instancia de un bloque definido previamente en (x, y). */
+    insert(layer, blockName, x, y, sx, sy, rotation) {
+      sx = (sx == null || !isFinite(sx)) ? 1 : sx;
+      sy = (sy == null || !isFinite(sy)) ? 1 : sy;
+      rotation = rotation || 0;
+      const inBlk = !!this._activeBlock;
+      const ox = inBlk ? 0 : this.ox, oy = inBlk ? 0 : this.oy;
+      const owner = inBlk ? this._activeBlock.handleRecord : this.hMS;
+      const ix = x - ox, iy = y - oy;
+      const s = '0\nINSERT\n5\n' + this.nh() + '\n330\n' + owner +
+        '\n100\nAcDbEntity\n8\n' + layer + '\n100\nAcDbBlockReference\n2\n' + blockName +
+        '\n10\n' + num(ix) + '\n20\n' + num(iy) + '\n30\n0\n41\n' + num(sx) + '\n42\n' + num(sy) +
+        '\n43\n1\n50\n' + num(rotation) + '\n';
+      const ref = this.blocks.find(b => b.name === blockName);
+      if (ref && isFinite(ref.minX)) {
+        this._ext(ix + ref.minX * sx, iy + ref.minY * sy);
+        this._ext(ix + ref.maxX * sx, iy + ref.maxY * sy);
+      } else {
+        this._ext(ix, iy);
+      }
       this._push(s, layer);
     }
 
@@ -172,7 +232,9 @@
       // BLOCK_RECORD
       const br = (h, name) => '0\nBLOCK_RECORD\n5\n' + h + '\n330\n' + this.hBlockRecordTable +
         '\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n2\n' + name + '\n';
-      out += this._table('BLOCK_RECORD', this.hBlockRecordTable, br(this.hMS, '*Model_Space') + br(this.hPS, '*Paper_Space'), 2);
+      let blockRecs = br(this.hMS, '*Model_Space') + br(this.hPS, '*Paper_Space');
+      for (const b of this.blocks) blockRecs += br(b.handleRecord, b.name);
+      out += this._table('BLOCK_RECORD', this.hBlockRecordTable, blockRecs, 2 + this.blocks.length);
 
       return out + '0\nENDSEC\n';
     }
@@ -183,7 +245,16 @@
         '8\n0\n100\nAcDbBlockBegin\n2\n' + name + '\n70\n0\n10\n0\n20\n0\n30\n0\n3\n' + name + '\n1\n\n' +
         '0\nENDBLK\n5\n' + this.nh() + '\n330\n' + owner + '\n100\nAcDbEntity\n' + (paper ? '67\n1\n' : '') +
         '8\n0\n100\nAcDbBlockEnd\n';
-      return '0\nSECTION\n2\nBLOCKS\n' + blk(this.hMS, '*Model_Space', false) + blk(this.hPS, '*Paper_Space', true) + '0\nENDSEC\n';
+      let custom = '';
+      for (const b of this.blocks) {
+        custom +=
+          '0\nBLOCK\n5\n' + b.handleBegin + '\n330\n' + b.handleRecord + '\n100\nAcDbEntity\n' +
+          '8\n0\n100\nAcDbBlockBegin\n2\n' + b.name + '\n70\n0\n10\n0\n20\n0\n30\n0\n3\n' + b.name + '\n1\n\n' +
+          b.buf +
+          '0\nENDBLK\n5\n' + b.handleEnd + '\n330\n' + b.handleRecord + '\n100\nAcDbEntity\n' +
+          '8\n0\n100\nAcDbBlockEnd\n';
+      }
+      return '0\nSECTION\n2\nBLOCKS\n' + blk(this.hMS, '*Model_Space', false) + blk(this.hPS, '*Paper_Space', true) + custom + '0\nENDSEC\n';
     }
 
     _objects() {
